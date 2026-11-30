@@ -82,3 +82,48 @@ enum Fixtures {
         return calendar
     }()
 }
+
+/// The day-cycle sets as macOS 27's built-in manifest has them: assets carry a shotID,
+/// two Golden Gate labels are raw file names, and there's no strings table beside it.
+enum BuiltInFixtures {
+    static func asset(_ id: String, shotID: String, _ label: String, _ subcategory: String) -> [String: Any] {
+        ["id": id, "shotID": shotID, "accessibilityLabel": label, "localizedNameKey": "\(id)_NAME", "subcategories": [subcategory], "url-4K-SDR-240FPS": "https://example.com/\(id).mov"]
+    }
+
+    static let goldenGate = [
+        asset("4207734D-74FE-4F92-B5E1-6EC8DEE24A15", shotID: "GG_A_SUNSET", "Golden Gate Sunset", "gg"),
+        asset("6511D2B5-E185-4886-9505-B4004E920D27", shotID: "GG_A_DAY", "GG_A_DAY_BLUFFS_C35_V25_HFR_HEVC", "gg"),
+        asset("3FD9FD5C-6DC5-4362-9932-4087C942F1C5", shotID: "GG_A_EVENING", "GG_A_EVENING_TORPEDOWHARF_C35_V22_HFR_HEVC", "gg"),
+        asset("86E89C23-C39B-44C8-A985-E56EEA6456FE", shotID: "GG_A_NIGHT", "Golden Gate Night", "gg"),
+    ]
+
+    static let others = [
+        asset("TA-DAY", shotID: "TA_L_002", "Tahoe Day", "tahoe"),
+        asset("TA-MORNING", shotID: "TA_L_001", "Tahoe Morning", "tahoe"),
+        asset("TA-NIGHT", shotID: "TA_D_002", "Tahoe Night", "tahoe"),
+        asset("TA-EVENING", shotID: "TA_D_001", "Tahoe Evening", "tahoe"),
+        asset("SQ-NIGHT", shotID: "A018_C0002", "Sequoia Night", "sequoia"),
+        asset("SQ-SUNRISE", shotID: "A007_C0001", "Sequoia Sunrise", "sequoia"),
+        asset("SQ-MORNING", shotID: "A010_C0005", "Sequoia Morning", "sequoia"),
+        asset("SO-EVENING", shotID: "SO_E_001", "Sonoma Evening", "sonoma"),
+        asset("SO-CLOUDS", shotID: "SO_C_001", "Sonoma Clouds", "sonoma"),
+    ]
+
+    static func manifest(_ assets: [[String: Any]]) -> Data {
+        try! JSONSerialization.data(withJSONObject: ["assets": assets])
+    }
+
+    static var sets: [AerialSet] { try! Manifest.sets(from: manifest(goldenGate + others)) }
+
+    /// A throwaway home and system root; each manifest is written where given, else left out.
+    static func paths(user: Data? = nil, system: Data? = nil) throws -> Paths {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let paths = Paths(home: root.appendingPathComponent("home"), system: root.appendingPathComponent("system"))
+        for (data, url) in [(user, paths.manifest), (system, paths.systemManifest)] {
+            // The user's folder exists but is empty on macOS 27.
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if let data { try data.write(to: url) }
+        }
+        return paths
+    }
+}

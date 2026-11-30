@@ -97,48 +97,74 @@ private struct AerialsPane: View {
         VStack(alignment: .leading, spacing: 20) {
             Form {
                 LabeledContent(tr("Set")) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Picker(tr("Set"), selection: Binding(
-                            get: { model.config.setID ?? "" },
-                            set: { model.selectSet($0) }
-                        )) {
-                            if model.config.setID == nil { Text(tr("Choose…")).tag("") }
-                            ForEach(model.sets) { Text(tr($0.name)).tag($0.id) }
-                        }
-                        .labelsHidden()
-                        .fixedSize()
+                    if model.sets.isEmpty {
+                        // Nothing to pick from: say why, rather than show an empty menu.
+                        Label(tr(model.manifestError ?? "Couldn't find the Aerial manifest, neither in your Library nor built into macOS. Open System Settings › Wallpaper once, then reopen Aerial Switcher."), systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: 300, alignment: .leading)
+                    } else {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Picker(tr("Set"), selection: Binding(
+                                get: { model.config.setID ?? "" },
+                                set: { model.selectSet($0) }
+                            )) {
+                                if model.config.setID == nil { Text(tr("Choose…")).tag("") }
+                                ForEach(model.sets) { Text(tr($0.name)).tag($0.id) }
+                            }
+                            .labelsHidden()
+                            .fixedSize()
 
-                        if let download = model.download {
-                            ProgressView(value: (Double(download.index) + download.fraction) / Double(download.count))
-                                .frame(width: 200)
-                            Caption(downloadTitle(download))
-                        } else {
-                            Caption(tr("One place, filmed at different times of day."))
+                            if let download = model.download {
+                                ProgressView(value: (Double(download.index) + download.fraction) / Double(download.count))
+                                    .frame(width: 200)
+                                Caption(downloadTitle(download))
+                            } else {
+                                Caption(tr("One place, filmed at different times of day."))
+                            }
                         }
                     }
                 }
             }
             .formStyle(.columns)
 
-            if let set = model.selectedSet, let schedule = model.schedule {
+            if let set = model.selectedSet, let active = model.activeSchedule {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Text(tr("Schedule")).font(.headline)
                         Spacer()
-                        Button(tr("Reset to Defaults")) { model.resetSchedule() }
-                            .controlSize(.small)
-                            .disabled(model.config.schedules[set.id] == nil)
+                        if !active.followsSun {
+                            Button(tr("Reset to Defaults")) { model.resetSchedule() }
+                                .controlSize(.small)
+                                .disabled(model.config.schedules[set.id] == nil)
+                        }
                     }
-                    ScheduleBar(schedule: schedule, current: model.currentPhase) { phase, time, commit in
+                    Toggle(tr("Follow Sunrise and Sunset"), isOn: Binding(get: { model.config.followsSun }, set: { model.setFollowsSun($0) }))
+                    ScheduleBar(schedule: active.schedule, current: model.currentPhase, editable: !active.followsSun) { phase, time, commit in
                         model.setTime(time, for: phase, commit: commit)
                     }
-                    Caption(tr("Drag a handle to change when that part of the day begins."))
+                    Caption(scheduleCaption(followsSun: active.followsSun))
                 }
             }
 
-            if let error = model.error {
+            // The manifest's error is shown in place of the set menu already.
+            if let error = model.error, !model.sets.isEmpty || error != model.manifestError {
                 Text(tr(error)).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
+        }
+    }
+
+    private func scheduleCaption(followsSun: Bool) -> String {
+        guard model.config.followsSun else { return tr("Drag a handle to change when that part of the day begins.") }
+        guard followsSun else {
+            return model.location == nil
+                ? tr("Your location isn't known, so the times below are used. Drag a handle to change them.")
+                : tr("The sun doesn't rise or set here today, so the times below are used. Drag a handle to change them.")
+        }
+        switch model.locationSource {
+        case .device: return tr("Today's sunrise and sunset where your Mac is. The times change with the seasons.")
+        case .timeZoneDenied: return tr("Location access is off, so the times are estimated from your time zone. Turn it on in System Settings › Privacy & Security › Location Services.")
+        case .timeZone, .none: return tr("Estimated from your time zone until your Mac's location is found.")
         }
     }
 

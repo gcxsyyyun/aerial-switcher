@@ -3,27 +3,42 @@ import Foundation
 /// Locations of the macOS wallpaper files this app reads and writes.
 /// Injectable so tests can point everything at a temporary directory.
 public struct Paths: Sendable {
+    /// The manifest copy macOS 26 keeps in the user's Library. It can be newer than the
+    /// built-in one, so it comes first.
     public var manifest: URL
+    /// The manifest built into macOS. macOS 27 reads this one and leaves the user's copy
+    /// out (its folder is there, but empty). Only ever read.
+    public var systemManifest: URL
     public var store: URL
     public var videos: URL
     public var appSupport: URL
 
-    public init(manifest: URL, store: URL, videos: URL, appSupport: URL) {
+    public init(manifest: URL, systemManifest: URL? = nil, store: URL, videos: URL, appSupport: URL) {
         self.manifest = manifest
+        self.systemManifest = systemManifest ?? Self.builtInManifest(root: URL(fileURLWithPath: "/"))
         self.store = store
         self.videos = videos
         self.appSupport = appSupport
     }
 
-    public init(home: URL) {
+    /// `system` is the root the built-in manifest is looked up under; tests point it elsewhere.
+    public init(home: URL, system: URL = URL(fileURLWithPath: "/")) {
         let wallpaper = home.appendingPathComponent("Library/Application Support/com.apple.wallpaper")
         self.init(
             manifest: wallpaper.appendingPathComponent("aerials/manifest/entries.json"),
+            systemManifest: Self.builtInManifest(root: system),
             store: wallpaper.appendingPathComponent("Store/Index.plist"),
             videos: wallpaper.appendingPathComponent("aerials/videos"),
             appSupport: home.appendingPathComponent("Library/Application Support/AerialSwitcher")
         )
     }
+
+    static func builtInManifest(root: URL) -> URL {
+        root.appendingPathComponent("System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/Resources/entries.json")
+    }
+
+    /// Where to look for the manifest, in order.
+    public var manifests: [URL] { [manifest, systemManifest] }
 
     public static let live = Paths(home: FileManager.default.homeDirectoryForCurrentUser)
 

@@ -24,14 +24,16 @@ public struct Switcher: Sendable {
         self.reload = reload
     }
 
-    public func aerial(for set: AerialSet, config: Config, at date: Date, calendar: Calendar = .current) -> Aerial? {
-        config.schedule(for: set).phase(at: date, calendar: calendar).flatMap(set.aerial(for:))
+    /// `location` is where the sun's times are taken for when the config follows the sun.
+    public func aerial(for set: AerialSet, config: Config, at date: Date, calendar: Calendar = .current, location: Coordinate? = nil) -> Aerial? {
+        config.activeSchedule(for: set, at: date, calendar: calendar, location: location).schedule
+            .phase(at: date, calendar: calendar).flatMap(set.aerial(for:))
     }
 
-    public func sync(set: AerialSet?, config: Config, at date: Date = Date(), calendar: Calendar = .current) throws -> SyncResult {
+    public func sync(set: AerialSet?, config: Config, at date: Date = Date(), calendar: Calendar = .current, location: Coordinate? = nil) throws -> SyncResult {
         guard config.enabled else { return .disabled }
         guard !config.paused else { return .paused }
-        guard let set, let target = aerial(for: set, config: config, at: date, calendar: calendar) else { return .noSetChosen }
+        guard let set, let target = aerial(for: set, config: config, at: date, calendar: calendar, location: location) else { return .noSetChosen }
         guard videos.isDownloaded(target) else { return .notDownloaded(target) }
         if try store.state() == .aerial(assetID: target.id) { return .alreadyShowing(target) }
         try store.setAerial(target.id, now: date)

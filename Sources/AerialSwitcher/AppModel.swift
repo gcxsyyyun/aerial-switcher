@@ -15,13 +15,18 @@ final class AppModel {
     private(set) var sets: [AerialSet] = []
     private(set) var config: Config
     private(set) var result: SyncResult?
-    private(set) var error: String?
+    /// Each kind of failure on its own, so a sync that works doesn't hide one from elsewhere.
+    private(set) var problems = Problems()
     private(set) var download: Download?
     private(set) var launchAtLogin = SMAppService.mainApp.status == .enabled
     private(set) var now = Date()
 
     private let paths = Paths.live
     private let switcher: Switcher
+    private let locator = LocationProvider()
+    private(set) var locationStatus = LocationProvider.Status.unknown
+    /// The time zone's main city, for when the Mac's own location isn't known.
+    private(set) var timeZoneLocation = TimeZoneLocation.coordinate()
     /// The phase last put on screen. The wallpaper is only touched again when the phase
     /// changes (or after waking), so picking another wallpaper by hand isn't undone a minute later.
     private var shownPhase: DayPhase?
@@ -32,14 +37,35 @@ final class AppModel {
         config = Config.load(from: paths.config)
         switcher = Switcher(paths: paths)
         loadSets()
+        locator.onChange = { [weak self] status, coordinate in self?.locationChanged(status, coordinate) }
         startClock()
         observeSystemEvents()
         sync(force: true)
         downloadMissing()
+        if config.followsSun { locator.refresh() }
     }
 
+    var error: String? { problems.first }
+    var manifestError: String? { problems[.manifest] }
+
     var selectedSet: AerialSet? { sets.first { $0.id == config.setID } }
-    var schedule: Schedule? { selectedSet.map(config.schedule(for:)) }
+
+    /// Where the sun's times are taken for: the Mac's location, or its time zone's city.
+    var location: Coordinate? { config.location ?? timeZoneLocation }
+    var locationSource: LocationSource {
+        if config.location != nil { return .device }
+        if timeZoneLocation != nil { return locationStatus == .denied ? .timeZoneDenied : .timeZone }
+        return .none
+    }
+
+    enum LocationSource { case device, timeZone, timeZoneDenied, none }
+
+    /// The times in effect today, and whether they follow the sun (they don't when it's
+    /// turned off, or no location is known, or the sun doesn't rise or set today).
+    var activeSchedule: (schedule: Schedule, followsSun: Bool)? {
+        selectedSet.map { config.activeSchedule(for: $0, at: now, location: location) }
+    }
+    var schedule: Schedule? { activeSchedule?.schedule }
     var currentPhase: DayPhase? { schedule?.phase(at: now) }
     var nextChange: (date: Date, phase: DayPhase)? { schedule?.nextChange(after: now) }
 
@@ -66,6 +92,34 @@ final class AppModel {
         if commit { save() }
     }
 
+    /// Following the sun, start times come from sunrise and sunset; off, from the bar.
+    func setFollowsSun(_ followsSun: Bool) {
+        guard followsSun != config.followsSun else { return }
+        config.followsSun = followsSun
+        save()
+        if followsSun { locator.refresh() }
+    }
+
+    private func locationChanged(_ status: LocationProvider.Status, _ coordinate: Coordinate?) {
+        locationStatus = status
+        switch status {
+        case .located: updateLocation(coordinate)
+        // Access turned off: don't keep using where the Mac was.
+        case .denied: updateLocation(nil)
+        default: break
+        }
+    }
+
+    private func updateLocation(_ coordinate: Coordinate?) {
+        let rounded = coordinate?.rounded
+        // A fix that moved less than a few kilometers changes sunrise by seconds.
+        if let rounded, let old = config.location,
+           abs(rounded.latitude - old.latitude) < 0.05, abs(rounded.longitude - old.longitude) < 0.05 { return }
+        guard rounded != config.location else { return }
+        config.location = rounded
+        save()
+    }
+
     func resetSchedule() {
         guard let set = selectedSet else { return }
         config.schedules[set.id] = nil
@@ -89,8 +143,9 @@ final class AppModel {
         guard !enabled else { return }
         do {
             if try switcher.store.restoreBackup() { WallpaperStore.reloadAgent() }
+            problems.set(nil, for: .wallpaper)
         } catch {
-            self.error = error.localizedDescription
+            problems.set(error.localizedDescription, for: .wallpaper)
         }
     }
 
@@ -103,8 +158,9 @@ final class AppModel {
     func setLaunchAtLogin(_ enabled: Bool) {
         do {
             if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            problems.set(nil, for: .launchAtLogin)
         } catch {
-            self.error = tr("Couldn't change Launch at Login: %@", error.localizedDescription)
+            problems.set(tr("Couldn't change Launch at Login: %@", error.localizedDescription), for: .launchAtLogin)
         }
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }
@@ -114,8 +170,9 @@ final class AppModel {
     private func save() {
         do {
             try config.save(to: paths.config)
+            problems.set(nil, for: .settings)
         } catch {
-            self.error = tr("Couldn't save settings: %@", error.localizedDescription)
+            problems.set(tr("Couldn't save settings: %@", error.localizedDescription), for: .settings)
         }
         sync(force: true)
     }
@@ -125,23 +182,26 @@ final class AppModel {
         let phase = currentPhase
         guard force || phase != shownPhase else { return }
         do {
-            result = try switcher.sync(set: selectedSet, config: config, at: now)
-            error = nil
+            result = try switcher.sync(set: selectedSet, config: config, at: now, location: location)
+            // Only this sync's own error: the others stay until their own next success.
+            problems.set(nil, for: .sync)
             switch result {
             case .switched, .alreadyShowing: shownPhase = phase
             default: shownPhase = nil
             }
         } catch {
-            self.error = error.localizedDescription
+            problems.set(error.localizedDescription, for: .sync)
             shownPhase = nil
         }
     }
 
     private func loadSets() {
         do {
-            sets = try Manifest.load(from: paths.manifest, preferredLanguages: Localization.shared.preferredLanguages)
+            sets = try Manifest.load(from: paths.manifests, preferredLanguages: Localization.shared.preferredLanguages).sets
+            problems.set(sets.isEmpty ? "The Aerial manifest has no sets filmed at different times of day." : nil, for: .manifest)
         } catch {
-            self.error = error.localizedDescription
+            sets = []
+            problems.set(error.localizedDescription, for: .manifest)
         }
     }
 
@@ -163,9 +223,17 @@ final class AppModel {
         ]
         for (center, name) in names {
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.sync(force: true) }
+                MainActor.assumeIsolated { self?.systemEventHappened() }
             }
         }
+    }
+
+    /// After waking or a time zone change the Mac may be somewhere else: look again.
+    private func systemEventHappened() {
+        NSTimeZone.resetSystemTimeZone()
+        timeZoneLocation = TimeZoneLocation.coordinate(for: .current)
+        sync(force: true)
+        if config.followsSun { locator.refresh() }
     }
 
     // MARK: - Downloads
@@ -174,7 +242,11 @@ final class AppModel {
     func downloadMissing() {
         guard downloadTask == nil, let set = selectedSet else { return }
         let missing = switcher.videos.missing(in: set)
-        guard !missing.isEmpty else { return }
+        guard !missing.isEmpty else {
+            problems.set(nil, for: .download)
+            return
+        }
+        problems.set(nil, for: .download)
 
         let id = UUID()
         downloadID = id
@@ -205,8 +277,8 @@ final class AppModel {
             guard downloadID == id else { return }
             downloadTask = nil
             download = nil
+            problems.set(failure, for: .download)
             sync(force: true)
-            if let failure { error = failure }
         }
     }
 
