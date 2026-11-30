@@ -62,6 +62,13 @@ private let chinese: [String: String] = [
     "Schedule": "时间",
     "Reset to Defaults": "恢复默认",
     "Drag a handle to change when that part of the day begins.": "拖动把手，调整各时段的开始时间。",
+    "Follow Sunrise and Sunset": "跟随日出日落",
+    "Today's sunrise and sunset where your Mac is. The times change with the seasons.": "按 Mac 所在位置今天的日出日落时间切换，随季节自动变化。",
+    "Estimated from your time zone until your Mac's location is found.": "获取到 Mac 的位置之前，先按时区估算。",
+    "Location access is off, so the times are estimated from your time zone. Turn it on in System Settings › Privacy & Security › Location Services.":
+        "定位权限已关闭，时间按时区估算。可在“系统设置 › 隐私与安全性 › 定位服务”中打开。",
+    "Your location isn't known, so the times below are used. Drag a handle to change them.": "无法确定位置，暂用下面的时间。拖动把手可以调整。",
+    "The sun doesn't rise or set here today, so the times below are used. Drag a handle to change them.": "当地今天没有日出或日落，暂用下面的时间。拖动把手可以调整。",
     "%1$@ starts at %2$@": "%1$@从 %2$@ 开始",
     "Startup": "启动",
     "Launch at Login": "登录时打开",
@@ -105,6 +112,9 @@ private let chinese: [String: String] = [
     "Couldn't read the Aerial manifest. Open System Settings › Wallpaper once so macOS downloads it.":
         "无法读取航拍清单。请先打开一次“系统设置 › 墙纸”，让 macOS 下载它。",
     "The Aerial manifest has an unexpected format.": "航拍清单的格式无法识别。",
+    "Couldn't find the Aerial manifest, neither in your Library nor built into macOS. Open System Settings › Wallpaper once, then reopen Aerial Switcher.":
+        "找不到航拍清单：用户资源库和 macOS 内置位置都没有。请先打开一次“系统设置 › 墙纸”，然后重新打开 Aerial Switcher。",
+    "The Aerial manifest has no sets filmed at different times of day.": "航拍清单里没有按不同时段拍摄的壁纸组。",
     "No wallpaper entries were found in the wallpaper store.": "壁纸配置中没有找到壁纸。",
     "Couldn't read the wallpaper store.": "无法读取壁纸配置。",
 ]

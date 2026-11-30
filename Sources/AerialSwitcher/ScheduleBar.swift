@@ -7,6 +7,8 @@ struct ScheduleBar: View {
     let schedule: Schedule
     /// The phase showing now, marked in the legend.
     let current: DayPhase?
+    /// Off when the times follow the sun: no handles to drag.
+    var editable = true
     /// A new start time; `commit` is false while the handle is still being dragged.
     let onChange: (DayPhase, TimeOfDay, _ commit: Bool) -> Void
 
@@ -20,8 +22,10 @@ struct ScheduleBar: View {
                 let width = geometry.size.width
                 ZStack(alignment: .leading) {
                     track(entries, width: width)
-                    ForEach(Array(entries.enumerated()), id: \.element.phase) { index, entry in
-                        handle(for: entry.phase, at: index, in: entries, width: width)
+                    if editable {
+                        ForEach(Array(entries.enumerated()), id: \.element.phase) { index, entry in
+                            handle(for: entry.phase, at: index, in: entries, width: width)
+                        }
                     }
                 }
                 .coordinateSpace(name: "bar")

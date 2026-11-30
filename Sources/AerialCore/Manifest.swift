@@ -54,6 +54,28 @@ public struct AerialSet: Identifiable, Hashable, Sendable {
 }
 
 public enum Manifest {
+    public struct Loaded: Sendable {
+        /// The manifest the sets came from.
+        public let url: URL
+        public let sets: [AerialSet]
+    }
+
+    static let notFound = "Couldn't find the Aerial manifest, neither in your Library nor built into macOS. Open System Settings › Wallpaper once, then reopen Aerial Switcher."
+
+    /// Reads the first of `urls` that exists and parses (see `Paths.manifests`). Never
+    /// writes: on macOS 27 the built-in manifest is used where it is, not copied.
+    public static func load(from urls: [URL], preferredLanguages: [String] = Locale.preferredLanguages) throws -> Loaded {
+        var failure: Error?
+        for url in urls where FileManager.default.fileExists(atPath: url.path) {
+            do {
+                return Loaded(url: url, sets: try load(from: url, preferredLanguages: preferredLanguages))
+            } catch {
+                failure = failure ?? error
+            }
+        }
+        throw failure ?? AerialError(notFound)
+    }
+
     /// Names are in the first of `preferredLanguages` that macOS has them in.
     public static func load(from url: URL, preferredLanguages: [String] = Locale.preferredLanguages) throws -> [AerialSet] {
         let data: Data
@@ -66,8 +88,41 @@ public enum Manifest {
             .appendingPathComponent("TVIdleScreenStrings.bundle/Contents/Resources/Localizable.nocache.loctable"), preferredLanguages: preferredLanguages))
     }
 
-    /// Finds the day-cycle sets: subcategories with at least two Aerials whose English names
-    /// share a place name and each end in a different time of day. Sets like Sonoma
+    /// Aerials of the day-cycle sets known by shot ID, so they're grouped even when their
+    /// label is a raw file name (Golden Gate Day and Evening on macOS 27) and no strings
+    /// table is at hand to name them.
+    static let knownShots: [String: (place: String, phase: DayPhase)] = [
+        "GG_A_DAY": ("Golden Gate", .day),
+        "GG_A_SUNSET": ("Golden Gate", .sunset),
+        "GG_A_EVENING": ("Golden Gate", .evening),
+        "GG_A_NIGHT": ("Golden Gate", .night),
+        "TA_L_001": ("Tahoe", .morning),
+        "TA_L_002": ("Tahoe", .day),
+        "TA_D_001": ("Tahoe", .evening),
+        "TA_D_002": ("Tahoe", .night),
+        "A007_C0001": ("Sequoia", .sunrise),
+        "A010_C0005": ("Sequoia", .morning),
+        "A018_C0002": ("Sequoia", .night),
+    ]
+
+    /// By the asset's `shotID`, or else a raw label that starts with a known one
+    /// ("GG_A_DAY_BLUFFS_C35_V25_HFR_HEVC").
+    static func knownShot(shotID: String?, label: String?) -> (place: String, phase: DayPhase)? {
+        if let shotID, let shot = knownShots[shotID] { return shot }
+        guard let label else { return nil }
+        return knownShots.first { label == $0.key || label.hasPrefix($0.key + "_") }?.value
+    }
+
+    /// "Tahoe Morning" → ("Tahoe", .morning); nil unless the last word is a time of day.
+    static func placeAndPhase(_ name: String) -> (place: String, phase: DayPhase)? {
+        var words = name.split(separator: " ")
+        guard words.count > 1, let phase = DayPhase(rawValue: words.removeLast().lowercased()) else { return nil }
+        return (words.joined(separator: " "), phase)
+    }
+
+    /// Finds the day-cycle sets: subcategories with at least two Aerials of one place, each
+    /// at a different time of day. The time of day comes from the shot ID where it's known,
+    /// else from the last word of the English name ("Tahoe Morning"). Sets like Sonoma
     /// (Clouds, River…) are ignored.
     public static func sets(from data: Data, strings: Strings = Strings()) throws -> [AerialSet] {
         guard
@@ -87,35 +142,53 @@ public enum Manifest {
             }
         }
 
-        var groups: [String: [(place: String, aerial: Aerial)]] = [:]
+        /// `place` is the one in the Aerial's name, nil where the name doesn't have one
+        /// and the shot ID table gave `knownPlace`.
+        struct Member {
+            let place: String?
+            let knownPlace: String?
+            let aerial: Aerial
+        }
+        var groups: [String: [Member]] = [:]
         var order: [String] = []
         var rejected: Set<String> = []
 
         for asset in assets {
             guard let id = asset["id"] as? String, let subcategory = (asset["subcategories"] as? [String])?.first else { continue }
             // accessibilityLabel is sometimes a raw shot name ("GG_A_DAY_BLUFFS_…"); the
-            // strings table has the name System Settings shows.
+            // strings table, when there is one, has the name System Settings shows.
             let key = asset["localizedNameKey"] as? String
-            guard let english = key.flatMap(strings.english) ?? asset["accessibilityLabel"] as? String else { continue }
-
-            var words = english.split(separator: " ")
-            guard words.count > 1, let phase = DayPhase(rawValue: words.removeLast().lowercased()) else {
+            let label = asset["accessibilityLabel"] as? String
+            let english = key.flatMap(strings.english) ?? label
+            let named = english.flatMap(placeAndPhase)
+            let known = knownShot(shotID: asset["shotID"] as? String, label: label)
+            guard english != nil || known != nil else { continue }
+            guard let phase = known?.phase ?? named?.phase else {
                 rejected.insert(subcategory)
                 continue
             }
+
+            // A name that says another time of day than the shot is wrong; use it as a place only.
+            let place = named?.place
+            let fallbackName = "\(place ?? known!.place) \(phase.title)"
+            let display = key.flatMap(strings.localized) ?? (named?.phase == phase ? english! : fallbackName)
             let url = (asset["url-4K-SDR-240FPS"] as? String).flatMap(URL.init(string:))
-            let label = key.flatMap(strings.localized) ?? english
             if groups[subcategory] == nil { order.append(subcategory) }
-            groups[subcategory, default: []].append((words.joined(separator: " "), Aerial(id: id, label: label, phase: phase, videoURL: url)))
+            groups[subcategory, default: []].append(Member(
+                place: place,
+                knownPlace: known?.place,
+                aerial: Aerial(id: id, label: display, phase: phase, videoURL: url)
+            ))
         }
 
         return order.compactMap { subcategory in
             guard !rejected.contains(subcategory), let members = groups[subcategory], members.count > 1 else { return nil }
-            let places = Set(members.map(\.place))
+            let places = Set(members.compactMap(\.place))
             let phases = members.map(\.aerial.phase)
-            guard places.count == 1, Set(phases).count == phases.count else { return nil }
+            guard places.count <= 1, Set(phases).count == phases.count else { return nil }
             let sorted = members.map(\.aerial).sorted { $0.phase < $1.phase }
-            let name = subcategoryKeys[subcategory].flatMap(strings.localized) ?? members[0].place
+            guard let place = members.lazy.compactMap({ $0.place ?? $0.knownPlace }).first else { return nil }
+            let name = subcategoryKeys[subcategory].flatMap(strings.localized) ?? place
             return AerialSet(id: subcategory, name: name, aerials: sorted)
         }
     }

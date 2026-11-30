@@ -30,6 +30,8 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>CFBundleVersion</key><string>$VERSION</string>
   <key>LSMinimumSystemVersion</key><string>26.0</string>
   <key>LSUIElement</key><true/>
+  <key>NSLocationUsageDescription</key><string>Aerial Switcher uses your approximate location to switch wallpapers at your local sunrise and sunset.</string>
+  <key>NSLocationWhenInUseUsageDescription</key><string>Aerial Switcher uses your approximate location to switch wallpapers at your local sunrise and sunset.</string>
 </dict>
 </plist>
 EOF

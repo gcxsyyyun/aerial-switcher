@@ -22,7 +22,8 @@ Aerial Switcher is a menu bar app that switches between these wallpapers at sche
 ## Features
 
 - **Scheduled switching**: Automatically switches wallpapers within a set, including syncing after startup, wake, and login.
-- **Custom times**: Drag the handles on a 24-hour timeline to adjust when each period begins.
+- **Follows sunrise and sunset**: Switches at each day's sunrise, sunset and twilight where your Mac is, changing with the seasons, with nothing to set. Without location access, times are estimated from your time zone.
+- **Custom times**: With Follow Sunrise and Sunset off, drag the handles on a 24-hour timeline to adjust when each period begins.
 - **Automatic downloads**: Downloads videos that aren't installed yet.
 - **Easy to undo**: Pause to keep the current aerial, or turn switching off to restore your previous wallpaper.
 - **Out of the way**: A single menu bar icon shows the current period, with optional launch at login.
@@ -43,7 +44,18 @@ After that, use the menu bar icon to change wallpaper sets, pause or disable aut
 
 If the menu bar icon is hidden, open the app again to bring up Settings.
 
-Default switching times:
+By default the times follow the sun:
+
+- Sunrise: civil dawn (sun 6° below the horizon)
+- Morning: sunrise
+- Day: two hours after sunrise (at the latest, solar noon)
+- Sunset: an hour before sunset
+- Evening: sunset
+- Night: end of civil dusk (sun 6° below the horizon)
+
+When a set lacks a period, a missing morning period is covered by the next one, a missing later period by the one before. The location is only used to work out these times; it is rounded to about a kilometer and kept only in the app's settings file on your Mac.
+
+With Follow Sunrise and Sunset off, the default times are:
 
 - Morning: 06:00
 - Day: 12:00
@@ -60,6 +72,8 @@ macOS stores wallpaper settings in:
  `~/Library/Application Support/com.apple.wallpaper/Store/Index.plist`
 
 Aerial Switcher updates this configuration at the scheduled time and restarts `WallpaperAgent` to apply the change.
+
+The Aerial manifest is read from `~/Library/Application Support/com.apple.wallpaper/aerials/manifest/entries.json`, or, where that's missing (macOS 27), from the copy built into macOS at `/System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/Resources/entries.json`, which is only read.
 
 The app backs up your existing configuration before taking over. Turning off automatic switching restores your previous wallpaper; if you've manually changed your wallpaper in the meantime, your change is preserved.
 
