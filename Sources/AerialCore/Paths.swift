@@ -6,8 +6,8 @@ public struct Paths: Sendable {
     /// The manifest copy macOS 26 keeps in the user's Library. It can be newer than the
     /// built-in one, so it comes first.
     public var manifest: URL
-    /// The manifest built into macOS. macOS 27 reads this one and leaves the user's copy
-    /// out (its folder is there, but empty). Only ever read.
+    /// The manifest built into macOS. On some macOS 27 Macs the user's copy is missing
+    /// (its folder is there, but empty) and macOS reads this one. Only ever read.
     public var systemManifest: URL
     public var store: URL
     public var videos: URL

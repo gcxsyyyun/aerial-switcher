@@ -90,14 +90,14 @@ enum BuiltInFixtures {
         ["id": id, "shotID": shotID, "accessibilityLabel": label, "localizedNameKey": "\(id)_NAME", "subcategories": [subcategory], "url-4K-SDR-240FPS": "https://example.com/\(id).mov"]
     }
 
-    static let goldenGate = [
+    static var goldenGate: [[String: Any]] { [
         asset("4207734D-74FE-4F92-B5E1-6EC8DEE24A15", shotID: "GG_A_SUNSET", "Golden Gate Sunset", "gg"),
         asset("6511D2B5-E185-4886-9505-B4004E920D27", shotID: "GG_A_DAY", "GG_A_DAY_BLUFFS_C35_V25_HFR_HEVC", "gg"),
         asset("3FD9FD5C-6DC5-4362-9932-4087C942F1C5", shotID: "GG_A_EVENING", "GG_A_EVENING_TORPEDOWHARF_C35_V22_HFR_HEVC", "gg"),
         asset("86E89C23-C39B-44C8-A985-E56EEA6456FE", shotID: "GG_A_NIGHT", "Golden Gate Night", "gg"),
-    ]
+    ] }
 
-    static let others = [
+    static var others: [[String: Any]] { [
         asset("TA-DAY", shotID: "TA_L_002", "Tahoe Day", "tahoe"),
         asset("TA-MORNING", shotID: "TA_L_001", "Tahoe Morning", "tahoe"),
         asset("TA-NIGHT", shotID: "TA_D_002", "Tahoe Night", "tahoe"),
@@ -107,7 +107,7 @@ enum BuiltInFixtures {
         asset("SQ-MORNING", shotID: "A010_C0005", "Sequoia Morning", "sequoia"),
         asset("SO-EVENING", shotID: "SO_E_001", "Sonoma Evening", "sonoma"),
         asset("SO-CLOUDS", shotID: "SO_C_001", "Sonoma Clouds", "sonoma"),
-    ]
+    ] }
 
     static func manifest(_ assets: [[String: Any]]) -> Data {
         try! JSONSerialization.data(withJSONObject: ["assets": assets])
